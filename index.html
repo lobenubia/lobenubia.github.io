@@ -93,7 +93,50 @@
           margin: 5px 0;
           font-size: 0.9em;
         }
-        
+        .bus-destination h3 {
+          margin: 14px 0 4px;
+          font-size: 1.05em;
+        }
+        .bus-row {
+          display: flex;
+          align-items: flex-start;
+          gap: 8px;
+          padding: 7px 0;
+          border-bottom: 1px solid #e5e5e5;
+        }
+        .bus-row:last-child { border-bottom: none; }
+        .bus-line {
+          background-color: #007bff;
+          color: #fff;
+          font-weight: bold;
+          font-size: 0.85em;
+          border-radius: 4px;
+          padding: 3px 7px;
+          min-width: 2.4em;
+          text-align: center;
+          flex-shrink: 0;
+        }
+        .bus-dest {
+          flex: 1;
+          font-size: 0.95em;
+          color: #333;
+          padding-top: 1px;
+        }
+        .bus-times {
+          text-align: right;
+          white-space: nowrap;
+        }
+        .bus-time {
+          font-weight: bold;
+          font-size: 1.15em;
+          color: #111;
+        }
+        .bus-time.now { color: #1a7f37; }
+        .bus-next {
+          font-size: 0.8em;
+          color: #888;
+        }
+
     </style>
 </head>
 <body>
@@ -279,19 +322,34 @@
           return div;
         }
         poste.destinos.forEach(function (destino) {
-          const p1 = document.createElement('p');
-          const strong = document.createElement('strong');
-          strong.textContent = 'Línea ' + (destino.linea || '?') + ' - ' + (destino.destino || '');
-          p1.appendChild(strong);
-          div.appendChild(p1);
-          const p2 = document.createElement('p');
-          p2.textContent = 'Primer bus: ' + (destino.primero || '—');
-          div.appendChild(p2);
+          const row = document.createElement('div');
+          row.className = 'bus-row';
+
+          const chip = document.createElement('span');
+          chip.className = 'bus-line';
+          chip.textContent = destino.linea || '?';
+          row.appendChild(chip);
+
+          const dest = document.createElement('span');
+          dest.className = 'bus-dest';
+          dest.textContent = destino.destino || '';
+          row.appendChild(dest);
+
+          const times = document.createElement('div');
+          times.className = 'bus-times';
+          const primero = destino.primero || '—';
+          const t = document.createElement('div');
+          t.className = 'bus-time' + (/en la parada|^0\s*min/i.test(primero) ? ' now' : '');
+          t.textContent = primero;
+          times.appendChild(t);
           if (destino.segundo) {
-            const p3 = document.createElement('p');
-            p3.textContent = 'Segundo bus: ' + destino.segundo;
-            div.appendChild(p3);
+            const s = document.createElement('div');
+            s.className = 'bus-next';
+            s.textContent = 'después: ' + destino.segundo;
+            times.appendChild(s);
           }
+          row.appendChild(times);
+          div.appendChild(row);
         });
         return div;
       }
