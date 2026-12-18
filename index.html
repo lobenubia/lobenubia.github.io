@@ -113,7 +113,7 @@
         <div class="card">
             <h2>Próximos buses</h2>
                 <div id="bus-info" class="bus-destination">Cargando información...</div>
-                <div id="bus21Info" class="bus-destination"></div>
+                <p id="bus-actualizado" class="contact-info"></p>
         </div>
         
         <div class="card">
@@ -254,93 +254,106 @@
     </div>
 
     <script>
-    async function fetchBusInfo() {
-      const urls = [
-        'https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-581?rf=html&srsname=utm30n',
-        'https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-3013?rf=html&srsname=utm30n'
-      ];
-      const busInfoContainer = document.getElementById('bus-info');
+    (function () {
+      // Una sola fuente para las 3 paradas: la Lambda proxy (Avanza no admite
+      // llamadas directas desde el navegador: sin CORS + nonce + sesion).
+      // Si la Lambda falla, respaldo directo a la API del Ayuntamiento
+      // (zaragoza.es si manda Access-Control-Allow-Origin: *).
+      const API = 'https://43xluyac1m.execute-api.eu-west-1.amazonaws.com/prod/tiempos';
+      const POSTES_DIRECTOS = [581, 3013, 1297];
+      const container = document.getElementById('bus-info');
+      const actualizado = document.getElementById('bus-actualizado');
+      let cargando = false;
+      let hayDatos = false;
 
-      try {
-        // Realizar ambas peticiones
-        const responses = await Promise.all(urls.map(url => fetch(url, { headers: { 'accept': 'application/json' } })));
-        const data = await Promise.all(responses.map(response => {
-          if (!response.ok) {
-            throw new Error('Error al obtener los datos');
+      function renderPoste(poste, error) {
+        const div = document.createElement('div');
+        div.className = 'bus-destination';
+        const title = document.createElement('h3');
+        title.textContent = poste.titulo || ('Parada ' + poste.poste);
+        div.appendChild(title);
+        if (error || !poste.destinos || !poste.destinos.length) {
+          const p = document.createElement('p');
+          p.textContent = 'No disponible ahora mismo. Se reintenta solo.';
+          div.appendChild(p);
+          return div;
+        }
+        poste.destinos.forEach(function (destino) {
+          const p1 = document.createElement('p');
+          const strong = document.createElement('strong');
+          strong.textContent = 'Línea ' + (destino.linea || '?') + ' - ' + (destino.destino || '');
+          p1.appendChild(strong);
+          div.appendChild(p1);
+          const p2 = document.createElement('p');
+          p2.textContent = 'Primer bus: ' + (destino.primero || '—');
+          div.appendChild(p2);
+          if (destino.segundo) {
+            const p3 = document.createElement('p');
+            p3.textContent = 'Segundo bus: ' + destino.segundo;
+            div.appendChild(p3);
           }
-          return response.json();
-        }));
-
-        // Limpiar contenido
-        busInfoContainer.innerHTML = '';
-
-        // Mostrar información de cada poste
-        data.forEach(posteData => {
-          const destinos = posteData.destinos;
-
-          // Título del poste
-          const title = document.createElement('h3');
-          title.textContent = posteData.title;
-          busInfoContainer.appendChild(title);
-
-          // Mostrar información de cada destino
-          destinos.forEach(destino => {
-            const div = document.createElement('div');
-            div.className = 'bus-destination';
-            div.innerHTML = `
-              <p><strong>Línea ${destino.linea} - ${destino.destino}</strong></p>
-              <p><strong>Primer bus:</strong> ${destino.primero}</p>
-              <p><strong>Segundo bus:</strong> ${destino.segundo}</p>
-            `;
-            busInfoContainer.appendChild(div);
-          });
         });
-      } catch (error) {
-        busInfoContainer.innerHTML = '<p>Error al cargar la información del autobús.</p>';
-        console.error(error);
+        return div;
       }
-    }
 
-    // Cargar información al cargar la página
-    window.onload = fetchBusInfo;
-  </script>
-    
-  <script>
-    // Function to fetch bus info from the custom API (bus line 21)
-    function getBus21Info() {
-      // Define the API endpoint
-      const apiUrl = 'https://43xluyac1m.execute-api.eu-west-1.amazonaws.com/prod/tiempos';
-      
-      // Make a GET request to the API
-      fetch(apiUrl)
-        .then(response => response.json())
-        .then(data => {
-          // Parse the response
-          const busLine = data.Line;
-          const firstBus = data['Primer bus'];
-          const secondBus = data['Segundo bus'];
-
-          // Display the bus info in the HTML
-          const busInfoDiv = document.getElementById('bus21Info');
-          busInfoDiv.innerHTML = `
-              <h3>(1297) Cosuenda / Paseo Longares Línea: 21</h3>
-              <p><strong>Línea 21 - OLIVER - MIRALBUENO</strong></p>
-              <p><strong>Primer bus:</strong> ${firstBus}</p>
-              <p><strong>Segundo bus:</strong> ${secondBus}</p>
-          `;
-        })
-        .catch(error => {
-          console.error('Error fetching bus info:', error);
-          const busInfoDiv = document.getElementById('bus21Info');
-          busInfoDiv.innerHTML = `
-            <p>Bus Line 21 Information</p>
-            <p>Error loading bus data.</p>
-          `;
+      function render(postes, errores) {
+        container.innerHTML = '';
+        postes.forEach(function (poste) {
+          container.appendChild(renderPoste(poste, errores && errores[String(poste.poste)]));
         });
-    }
+        hayDatos = true;
+      }
 
-    // Call the function to get the bus information
-    getBus21Info();
+      async function fetchDirecto() {
+        // Respaldo sin Lambda: API abierta del Ayuntamiento (.json, con CORS).
+        const results = await Promise.allSettled(POSTES_DIRECTOS.map(async function (id) {
+          const r = await fetch(
+            'https://www.zaragoza.es/sede/servicio/urbanismo-infraestructuras/transporte-urbano/poste-autobus/tuzsa-' + id + '.json?srsname=wgs84',
+            { headers: { 'accept': 'application/json' } });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const data = await r.json();
+          if (!data.destinos) throw new Error('Sin destinos');
+          return { poste: id, titulo: data.title || ('Parada ' + id), destinos: data.destinos };
+        }));
+        return results.filter(function (r) { return r.status === 'fulfilled'; })
+                      .map(function (r) { return r.value; });
+      }
+
+      async function cargarBuses() {
+        if (cargando) return;
+        cargando = true;
+        try {
+          const r = await fetch(API + '?_=' + Date.now(), { cache: 'no-store' });
+          const data = await r.json();
+          if (!r.ok && !data.postes) throw new Error(data.error || ('HTTP ' + r.status));
+          if (data.postes && data.postes.length) {
+            render(data.postes, data.errores);
+          } else {
+            throw new Error('La API no devolvio paradas');
+          }
+        } catch (e) {
+          console.error('API buses:', e);
+          try {
+            const directos = await fetchDirecto();
+            if (directos.length) render(directos, null);
+            else if (!hayDatos) container.textContent = 'No se pudo cargar la información del autobús. Se reintenta solo.';
+          } catch (e2) {
+            console.error('Respaldo Ayto:', e2);
+            if (!hayDatos) container.textContent = 'No se pudo cargar la información del autobús. Se reintenta solo.';
+          }
+        } finally {
+          cargando = false;
+          if (actualizado) {
+            actualizado.textContent = hayDatos
+              ? 'Actualizado: ' + new Date().toLocaleTimeString('es-ES')
+              : '';
+          }
+        }
+      }
+
+      window.addEventListener('load', cargarBuses);
+      setInterval(cargarBuses, 30000);
+    })();
   </script>
 
 </body>
